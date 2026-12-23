@@ -7,6 +7,7 @@ import com.maxlananas.fawebim.core.command.CommandManager;
 import com.maxlananas.fawebim.core.extent.EditSession;
 import com.maxlananas.fawebim.core.math.BlockVector3;
 import com.maxlananas.fawebim.core.platform.Config;
+import com.maxlananas.fawebim.core.region.CuboidRegion;
 import com.maxlananas.fawebim.core.world.BlockState;
 import com.maxlananas.fawebim.core.world.BlockStateRegistry;
 
@@ -240,33 +241,29 @@ final class ShapeBrushTests {
                 square.world().getBlock(2, 61, 2));
     }
 
-    /**
-     * A biome is kept by cells of four blocks, and the test world keeps one a
-     * column: the corner cell of a stroke at (2, 70, 2), x and z from 4 to 7,
-     * holds a single block of a cuboid of radius 2 and none of its sphere.
-     */
     private static void theBiomeBrushSetsItsBiomeInItsShape() {
         TestWorld world = new TestWorld("BiomeBrush");
         TestActor actor = new TestActor("BiomeBrush", world, new BlockVector3(0, 71, 0));
         int desert = BlockState.registry().biome("minecraft:desert");
         int plains = BlockState.registry().biome("minecraft:plains");
-        int unchanged = world.getBiome(5, 70, 5);
+        int unchanged = world.getBiome(4, 70, 4);
         answer(actor, "/brush biome sphere 2 minecraft:desert");
         stroke(actor, 2, 70, 2);
         checkEquals("the biome brush sets the biome it was bound with", desert, world.getBiome(2, 70, 2));
-        checkEquals("in its sphere", desert, world.getBiome(5, 70, 1));
-        checkEquals("and not outside it", unchanged, world.getBiome(5, 70, 5));
+        checkEquals("in its sphere", desert, world.getBiome(4, 70, 2));
+        checkEquals("and not outside it", unchanged, world.getBiome(4, 70, 4));
         answer(actor, "/brush biome cuboid 2 minecraft:plains");
         stroke(actor, 2, 70, 2);
-        checkEquals("a cuboid has its corners", plains, world.getBiome(5, 70, 5));
+        checkEquals("a cuboid has its corners", plains, world.getBiome(4, 70, 4));
 
-        // A sphere of radius 1 at (20, 70, 20), and its column at (40, 70, 40),
-        // cross the corner of four columns of cells; the sphere, one cell high.
         answer(actor, "/brush biome sphere 1 minecraft:desert");
-        checkEquals("a sphere changes the cells it crosses", 4, stroke(actor, 20, 70, 20));
+        int sphere = stroke(actor, 20, 70, 20);
+        checkEquals("a stroke counts the blocks it gave the biome", sphere,
+                (int) new CuboidRegion(new BlockVector3(16, 66, 16), new BlockVector3(24, 74, 24))
+                        .forEachPosition((x, y, z) -> world.getBiome(x, y, z) == desert));
         answer(actor, "/brush biome sphere 1 minecraft:desert -c");
         checkEquals("-c turns it into a cylinder through the height of the world",
-                4 * (world.maxY() - world.minY() + 1) / 4, stroke(actor, 40, 70, 40));
+                9 * (world.maxY() - world.minY() + 1), stroke(actor, 40, 70, 40));
         check("an unknown biome is refused when the brush is bound",
                 answer(actor, "/brush biome sphere nope").contains("Unknown biome 'nope'"));
     }

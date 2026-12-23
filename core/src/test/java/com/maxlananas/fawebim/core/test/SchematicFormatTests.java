@@ -53,7 +53,7 @@ final class SchematicFormatTests {
             readsWhatWorldEditWrites();
             readsVarIntsOfSeveralBytes();
             readsTheLayoutsEarlierBuildsWrote();
-            biomesTravelOnTheirGrid();
+            biomesTravelBlockByBlock();
             theOriginIsThePlayersAndPasteOGoesBack();
             blockEntitiesTravelWithoutChangingTheClipboard();
             refusesBrokenAndHostileFiles();
@@ -365,93 +365,65 @@ final class SchematicFormatTests {
 
     /**
      * Biomes go into v3 and v2 files the way WorldEdit writes them and come
-     * back on the cells they were read from. A copy from off the grid missed
-     * the last cell along an axis, and a paste off the grid the cells along
-     * its far sides; a v3 file saved no biome at all.
+     * back on the blocks they were read from: a v3 file keeps one per block, a
+     * v2 file one per column. No two neighbours of the area share a biome, so
+     * one that lands a block away is seen, from any corner and any height.
      */
-    private static void biomesTravelOnTheirGrid() throws IOException {
+    private static void biomesTravelBlockByBlock() throws IOException {
         TestWorld world = new TestWorld("biome-schematics");
         world.fillFlat(70);
-        // One biome per cell, as the game keeps them.
-        for (int x = 0; x < 20; x++) {
+        for (int y = 60; y < 72; y++) {
             for (int z = 0; z < 16; z++) {
-                world.setBiome(x, 64, z, 2 + ((x >> 2) + 2 * (z >> 2)) % 6);
+                for (int x = 0; x < 20; x++) {
+                    world.setBiome(x, y, z, 2 + Math.floorMod(x + 2 * z + 3 * y, 7));
+                }
             }
         }
+        BlockVector3 corner = new BlockVector3(2, 62, 3);
         com.maxlananas.fawebim.core.region.Region region = new com.maxlananas.fawebim.core.region.CuboidRegion(
-                new BlockVector3(2, 64, 2), new BlockVector3(13, 67, 9));
+                corner, new BlockVector3(13, 66, 9));
         BlockArrayClipboard clipboard = com.maxlananas.fawebim.core.clipboard.Clipboards.copy(world, region, null,
                 false, true, null, false);
-        int[] cells = {0};
-        clipboard.forEachBiomeCell((minX, minY, minZ, maxX, maxY, maxZ, biome) -> cells[0]++);
-        checkEquals("a copy from off the grid keeps every cell it reaches, the last ones too", 4 * 3, cells[0]);
-        checkEquals("each with the biome of the world there", 0, biomeMismatches(world, 2, 2, (x, z) ->
-                clipboard.getBiome(x, 64, z)));
+        checkEquals("a copy keeps the biome of every block", 0L, region.forEachPosition((x, y, z) ->
+                clipboard.getBiome(x, y, z) != world.getBiome(x, y, z)));
 
         for (String format : List.of("sponge.3", "sponge.2")) {
+            boolean perColumn = format.equals("sponge.2");
             String name = "biomes-" + format.replace('.', '_');
             Schematics.save(clipboard, name, format);
             BlockArrayClipboard loaded = Schematics.load(fileOf(Schematics.directory(), name));
-            checkEquals(format + " keeps the biomes on the cells they were copied from", 0,
-                    biomeMismatches(world, 2, 2, (x, z) -> loaded.getBiome(x - 2, 0, z - 2)));
-            // Loaded with its corner at 0, the clipboard still knows where the
-            // world's grid was: pasted a multiple of four away, every cell
-            // lands whole on one.
-            TestActor actor = new TestActor("Biomes" + format, world, new BlockVector3(0, 71, 0));
-            com.maxlananas.fawebim.core.extent.EditSession session =
-                    new com.maxlananas.fawebim.core.extent.EditSession(world, actor.session(), "paste biomes");
-            int shift = format.equals("sponge.3") ? 100 : 200;
-            com.maxlananas.fawebim.core.clipboard.Clipboards.paste(loaded, new BlockVector3(2 + shift, 64, 2),
-                    session, com.maxlananas.fawebim.core.transform.Transform.identity(), true, null, false, true,
-                    false, false);
-            session.flushQueue();
-            checkEquals("and a paste of the loaded " + format + " puts each biome back on its cell", 0,
-                    biomeMismatches(world, 2, 2, (x, z) -> world.getBiome(x + shift, 64, z)));
+            checkEquals(format + " keeps the biome of every " + (perColumn ? "column" : "block"), 0L,
+                    region.forEachPosition((x, y, z) -> loaded.getBiome(x - corner.x(), y - corner.y(), z - corner.z())
+                            != world.getBiome(x, perColumn ? corner.y() : y, z)));
+            int shift = perColumn ? 201 : 101;
+            pasteBiomes(world, loaded, corner.add(shift, 1, 3), com.maxlananas.fawebim.core.transform.Transform.identity());
+            checkEquals("and a paste of the loaded " + format + " puts each back on its block", 0L,
+                    region.forEachPosition((x, y, z) -> world.getBiome(x + shift, y + 1, z + 3)
+                            != world.getBiome(x, perColumn ? corner.y() : y, z)));
         }
 
-        TestActor actor = new TestActor("BiomesOffGrid", world, new BlockVector3(0, 71, 0));
-        com.maxlananas.fawebim.core.extent.EditSession session =
-                new com.maxlananas.fawebim.core.extent.EditSession(world, actor.session(), "paste biomes");
-        com.maxlananas.fawebim.core.clipboard.Clipboards.paste(clipboard, new BlockVector3(41, 64, 81), session,
-                com.maxlananas.fawebim.core.transform.Transform.identity(), true, null, false, true, false, false);
-        session.flushQueue();
-        // The paste covers x 41 to 52 and z 81 to 88: cells 10 to 13 and 20 to 22.
-        int untouched = 0;
-        for (int x = 40; x < 56; x++) {
-            for (int z = 80; z < 92; z++) {
-                if (world.getBiome(x, 64, z) == 1) {
-                    untouched++;
-                }
-            }
-        }
-        checkEquals("a paste off the grid gives a biome to every cell it covers, the far ones too", 0, untouched);
-
-        // Turned a quarter, the cells go where their blocks go.
-        TestActor turner = new TestActor("BiomesTurned", world, new BlockVector3(0, 71, 0));
-        com.maxlananas.fawebim.core.extent.EditSession turned =
-                new com.maxlananas.fawebim.core.extent.EditSession(world, turner.session(), "paste biomes");
+        // Turned a quarter, the biomes go where their blocks go.
         com.maxlananas.fawebim.core.transform.Transform quarter =
                 com.maxlananas.fawebim.core.transform.Transforms.rotate(clipboard.getOrigin(), 90);
+        BlockVector3 origin = clipboard.getOrigin();
         BlockVector3 destination = new BlockVector3(141, 64, 181);
-        com.maxlananas.fawebim.core.clipboard.Clipboards.paste(clipboard, destination, turned, quarter, true, null,
+        pasteBiomes(world, clipboard, destination, quarter);
+        checkEquals("a turned paste turns the biomes with the blocks", 0L, region.forEachPosition((x, y, z) -> {
+            Vector3 target = quarter.apply(new Vector3(x, y, z));
+            return world.getBiome((int) Math.floor(target.x() - origin.x() + destination.x()),
+                    (int) Math.floor(target.y() - origin.y() + destination.y()),
+                    (int) Math.floor(target.z() - origin.z() + destination.z())) != world.getBiome(x, y, z);
+        }));
+    }
+
+    private static void pasteBiomes(TestWorld world, BlockArrayClipboard clipboard, BlockVector3 destination,
+                                    com.maxlananas.fawebim.core.transform.Transform transform) {
+        TestActor actor = new TestActor("BiomePaste", world, new BlockVector3(0, 71, 0));
+        com.maxlananas.fawebim.core.extent.EditSession session =
+                new com.maxlananas.fawebim.core.extent.EditSession(world, actor.session(), "paste biomes");
+        com.maxlananas.fawebim.core.clipboard.Clipboards.paste(clipboard, destination, session, transform, true, null,
                 false, true, false, false);
-        turned.flushQueue();
-        int missed = 0;
-        for (int x = 2; x <= 13; x++) {
-            for (int z = 2; z <= 9; z++) {
-                Vector3 target = quarter.apply(new Vector3(x, 64, z));
-                int worldX = (int) Math.floor(target.x() - 2 + destination.x());
-                int worldZ = (int) Math.floor(target.z() - 2 + destination.z());
-                for (int cellX = worldX & ~3; cellX <= (worldX | 3); cellX++) {
-                    for (int cellZ = worldZ & ~3; cellZ <= (worldZ | 3); cellZ++) {
-                        if (world.getBiome(cellX, 64, cellZ) == 1) {
-                            missed++;
-                        }
-                    }
-                }
-            }
-        }
-        checkEquals("a turned paste gives a biome to every cell its blocks land in", 0, missed);
+        session.flushQueue();
     }
 
     /**
@@ -508,20 +480,6 @@ final class SchematicFormatTests {
             CommandManager.get().dispatch(actor, "//paste -o");
             check("and puts it back from a " + format + " file", restored.get());
         }
-    }
-
-    /** How many columns of a 12x8 area from (x0, z0) disagree with the world's biome there. */
-    private static int biomeMismatches(TestWorld world, int x0, int z0,
-                                       java.util.function.IntBinaryOperator biomeAt) {
-        int wrong = 0;
-        for (int x = x0; x < x0 + 12; x++) {
-            for (int z = z0; z < z0 + 8; z++) {
-                if (biomeAt.applyAsInt(x, z) != world.getBiome(x, 64, z)) {
-                    wrong++;
-                }
-            }
-        }
-        return wrong;
     }
 
     /**

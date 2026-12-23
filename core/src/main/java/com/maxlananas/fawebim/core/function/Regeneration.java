@@ -23,7 +23,7 @@ public final class Regeneration {
 
     /**
      * Writes the region as the terrain has it: its blocks, the data of their
-     * block entities, and with {@code biomes} its biomes, one per 4x4x4 cell.
+     * block entities, and with {@code biomes} its biomes.
      *
      * @return how many blocks changed
      */
@@ -40,19 +40,7 @@ public final class Regeneration {
             }
         });
         if (biomes) {
-            for (int cellY = min.y() >> 2; cellY <= max.y() >> 2; cellY++) {
-                for (int cellZ = min.z() >> 2; cellZ <= max.z() >> 2; cellZ++) {
-                    for (int cellX = min.x() >> 2; cellX <= max.x() >> 2; cellX++) {
-                        // The cell's centre, pulled into the box for a cell the box only reaches.
-                        int x = Math.max(min.x(), Math.min(max.x(), (cellX << 2) + 2));
-                        int y = Math.max(min.y(), Math.min(max.y(), (cellY << 2) + 2));
-                        int z = Math.max(min.z(), Math.min(max.z(), (cellZ << 2) + 2));
-                        if (region.contains(x, y, z)) {
-                            session.setBiome(x, y, z, terrain.getBiome(x, y, z));
-                        }
-                    }
-                }
-            }
+            region.forEachPosition((x, y, z) -> session.setBiome(x, y, z, terrain.getBiome(x, y, z)));
         }
         return changed;
     }

@@ -5,6 +5,7 @@ import com.maxlananas.fawebim.core.math.BlockVector3;
 import com.maxlananas.fawebim.core.world.BlockStateRegistry;
 import com.maxlananas.fawebim.core.world.EntityData;
 import com.maxlananas.fawebim.core.world.Extent;
+import com.maxlananas.fawebim.core.world.PackedBlockArray;
 import com.maxlananas.fawebim.core.world.World;
 
 import java.util.ArrayList;
@@ -173,16 +174,12 @@ public final class BlockArrayClipboard implements Extent {
     }
 
     /**
-     * The biomes, one per cell of the game's 4x4x4 biome grid, keyed by
-     * {@link #positionKey(int, int, int)} of the cell. The game has nothing
-     * finer to copy, and a biome per block stored the same value up to
-     * sixty-four times.
+     * The biomes, one per block as the game keeps them, packed by section like
+     * its blocks: a copy holds a handful of biomes, and an entry per block of
+     * a large one would outweigh its blocks.
      */
-    private final java.util.Map<Long, Integer> biomes = new java.util.HashMap<>();
-    /** Where the grid lies: position x is in cell {@code (x + biomeShiftX) >> 2}. */
-    private int biomeShiftX;
-    private int biomeShiftY;
-    private int biomeShiftZ;
+    private final com.maxlananas.fawebim.core.util.LongObjectMap<PackedBlockArray> biomes =
+            new com.maxlananas.fawebim.core.util.LongObjectMap<>();
     private BlockVector3 worldOffset = BlockVector3.ZERO;
 
     /**
@@ -190,13 +187,10 @@ public final class BlockArrayClipboard implements Extent {
      * from. A copy keeps the world's coordinates and needs no call; a
      * schematic loads with its lowest corner at 0 and says where that corner
      * was, when the file knows. It is what puts {@code //paste -o} back where
-     * the build stood and the biomes back on the cells of the game's grid.
+     * the build stood.
      */
     public void setWorldOffset(BlockVector3 offset) {
         worldOffset = offset;
-        biomeShiftX = Math.floorMod(offset.x(), 4);
-        biomeShiftY = Math.floorMod(offset.y(), 4);
-        biomeShiftZ = Math.floorMod(offset.z(), 4);
     }
 
     /** Where position 0,0,0 was in the world, as {@link #setWorldOffset} left it. */
@@ -209,61 +203,62 @@ public final class BlockArrayClipboard implements Extent {
         return origin.add(worldOffset);
     }
 
-    /** Stores the biome of the cell holding a position, filled by {@code //copy -b}. */
+    /** Stores the biome of a position, filled by {@code //copy -b}; a negative id is no biome and is left out. */
     @Override
     public boolean setBiome(int x, int y, int z, int biomeId) {
-        biomes.put(biomeCell(x, y, z), biomeId);
+        if (biomeId < 0) {
+            return false;
+        }
+        long key = sectionKey(x, y, z);
+        PackedBlockArray section = biomes.get(key);
+        if (section == null) {
+            section = new PackedBlockArray(1);
+            biomes.put(key, section);
+        }
+        section.put(cellIndex(x, y, z), biomeId);
         return true;
     }
 
-    /** The stored biome of the cell holding a position, or {@code -1} when there is none. */
+    /** The stored biome of a position, or {@code -1} when there is none. */
     public int getBiome(int x, int y, int z) {
-        return biomes.getOrDefault(biomeCell(x, y, z), -1);
+        PackedBlockArray section = biomes.get(sectionKey(x, y, z));
+        int index = cellIndex(x, y, z);
+        return section == null || !section.isWritten(index) ? -1 : section.get(index);
     }
 
-    private long biomeCell(int x, int y, int z) {
-        return positionKey((x + biomeShiftX) >> 2, (y + biomeShiftY) >> 2, (z + biomeShiftZ) >> 2);
+    private static int cellIndex(int x, int y, int z) {
+        return (y & 15) << 8 | (z & 15) << 4 | (x & 15);
     }
 
     public boolean hasBiomes() {
         return !biomes.isEmpty();
     }
 
-    /** A stored biome and the part of the clipboard's box its cell covers, as {@link #forEachBiomeCell} gives it. */
+    /** Receives a position of the clipboard and the biome stored there. */
     @FunctionalInterface
-    public interface BiomeCell {
-        void accept(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, int biomeId);
+    public interface BiomeVisitor {
+        void visit(int x, int y, int z, int biomeId);
     }
 
     /**
-     * Every stored biome with the positions of the box its cell covers, always
-     * in the same order, so that where several cells land in one cell of the
-     * world, every paste of the clipboard picks the same one.
+     * Every stored biome, always in the same order, so that where a turned
+     * paste puts two positions in one block of the world, every paste of the
+     * clipboard picks the same one.
      */
-    public void forEachBiomeCell(BiomeCell action) {
-        long[] keys = new long[biomes.size()];
-        int count = 0;
-        for (long key : biomes.keySet()) {
-            keys[count++] = key;
-        }
+    public void forEachBiome(BiomeVisitor visitor) {
+        long[] keys = biomes.keys();
         java.util.Arrays.sort(keys);
         for (long key : keys) {
-            int x = (keyX(key) << 2) - biomeShiftX;
-            int y = (keyY(key) << 2) - biomeShiftY;
-            int z = (keyZ(key) << 2) - biomeShiftZ;
-            int minX = Math.max(x, box.minX());
-            int minY = Math.max(y, box.minY());
-            int minZ = Math.max(z, box.minZ());
-            int maxX = Math.min(x + 3, box.maxX());
-            int maxY = Math.min(y + 3, box.maxY());
-            int maxZ = Math.min(z + 3, box.maxZ());
-            if (minX <= maxX && minY <= maxY && minZ <= maxZ) {
-                action.accept(minX, minY, minZ, maxX, maxY, maxZ, biomes.get(key));
-            }
+            PackedBlockArray section = biomes.get(key);
+            int baseX = sectionKeyX(key);
+            int baseY = sectionKeyY(key);
+            int baseZ = sectionKeyZ(key);
+            section.forEachWritten(index -> visitor.visit(baseX + (index & 15), baseY + (index >> 8),
+                    baseZ + (index >> 4 & 15), section.get(index)));
         }
     }
 
-    /** Packs the coordinates of a biome cell the way Minecraft packs a block position. */
+    /** Packs a position the way Minecraft packs a block position. */
     public static long positionKey(int x, int y, int z) {
         return ((long) x & 0x3FFFFFF) << 38 | ((long) y & 0xFFF) << 26 | ((long) z & 0x3FFFFFF);
     }

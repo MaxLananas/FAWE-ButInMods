@@ -279,40 +279,26 @@ public final class RegionCopies {
     }
 
     /**
-     * Gives each biome cell a copy covers the biome of the region under it.
-     *
-     * <p>The game keeps one biome per 4x4x4 cell. WorldEdit copies a biome per
-     * block, so the cell a copy lands in takes the biome of a position of the
-     * region that lands in it; an offset that is not a multiple of four puts
-     * parts of several cells into one, and the cell then takes the biome of the
-     * position nearest its lowest corner.</p>
+     * Copies the biome of each block of the region to where the copy put the
+     * block. The walk is the one of {@link #move}, from the far end along each
+     * axis the copy goes, so a copy that overlaps the region reads every biome
+     * before the edit writes another one there.
      */
     private static void copyBiomes(World world, EditSession session, Region region, BlockVector3 offset) {
-        BlockVector3 min = region.getMinimumPoint().add(offset);
-        BlockVector3 max = region.getMaximumPoint().add(offset);
-        for (int cellY = min.y() >> 2; cellY <= max.y() >> 2; cellY++) {
-            for (int cellZ = min.z() >> 2; cellZ <= max.z() >> 2; cellZ++) {
-                for (int cellX = min.x() >> 2; cellX <= max.x() >> 2; cellX++) {
-                    BlockVector3 source = sourceOfCell(region, offset, cellX, cellY, cellZ, min, max);
-                    if (source != null) {
-                        session.setBiome(cellX << 2, cellY << 2, cellZ << 2,
-                                world.getBiome(source.x(), source.y(), source.z()));
+        BlockVector3 min = region.getMinimumPoint();
+        BlockVector3 max = region.getMaximumPoint();
+        int stepX = offset.x() > 0 ? -1 : 1;
+        int stepY = offset.y() > 0 ? -1 : 1;
+        int stepZ = offset.z() > 0 ? -1 : 1;
+        for (int y = stepY < 0 ? max.y() : min.y(); y >= min.y() && y <= max.y(); y += stepY) {
+            for (int z = stepZ < 0 ? max.z() : min.z(); z >= min.z() && z <= max.z(); z += stepZ) {
+                session.checkTimeout();
+                for (int x = stepX < 0 ? max.x() : min.x(); x >= min.x() && x <= max.x(); x += stepX) {
+                    if (region.contains(x, y, z)) {
+                        session.setBiome(x + offset.x(), y + offset.y(), z + offset.z(), world.getBiome(x, y, z));
                     }
                 }
             }
         }
-    }
-
-    /**
-     * A position of the region that a copy puts inside the biome cell, the
-     * first one from the cell's lowest corner, or {@code null} when the copy
-     * puts none there.
-     */
-    private static BlockVector3 sourceOfCell(Region region, BlockVector3 offset, int cellX, int cellY, int cellZ,
-                                             BlockVector3 min, BlockVector3 max) {
-        return region.firstInside(Math.max(cellX << 2, min.x()) - offset.x(),
-                Math.max(cellY << 2, min.y()) - offset.y(), Math.max(cellZ << 2, min.z()) - offset.z(),
-                Math.min((cellX << 2) + 3, max.x()) - offset.x(), Math.min((cellY << 2) + 3, max.y()) - offset.y(),
-                Math.min((cellZ << 2) + 3, max.z()) - offset.z());
     }
 }

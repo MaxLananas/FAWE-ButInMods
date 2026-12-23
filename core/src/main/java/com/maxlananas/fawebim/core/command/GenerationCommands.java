@@ -191,12 +191,13 @@ final class GenerationCommands {
             Expression.Variables variables = new Expression.Variables();
             variables.set("miny", world.minY());
             variables.set("maxy", world.maxY());
+            int minY = Math.max(min.y(), world.minY());
+            int maxY = Math.min(max.y(), world.maxY());
             int changed = 0;
-            // Biomes live on a 4x4x4 grid, so one sample per cell is enough.
             for (int x = min.x(); x <= max.x(); x++) {
                 for (int z = min.z(); z <= max.z(); z++) {
                     session.checkTimeout();
-                    for (int y = world.minY(); y < world.maxY(); y += 4) {
+                    for (int y = minY; y <= maxY; y++) {
                         if (!region.contains(x, y, z)) {
                             continue;
                         }
@@ -216,7 +217,7 @@ final class GenerationCommands {
                 }
             }
             session.flushQueue();
-            ctx.actor().message(Msg.result("Biome set", "for " + Msg.count(changed, "biome cell", "biome cells")));
+            ctx.actor().message(Msg.result("Biome set", "for " + Msg.blocks(changed)));
         };
     }
 

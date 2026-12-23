@@ -109,6 +109,15 @@ public final class History {
             changeCount += set.size();
         }
 
+        /** Takes the biome changes of a section as a whole. */
+        public void add(BiomeChangeSet set) {
+            checkOpen();
+            if (set.size() > 0) {
+                sectionsOf(biomes, key(set.chunkX(), set.chunkZ())).add(set);
+                biomeChangeCount += set.size();
+            }
+        }
+
         /** Records one block change, creating the section's change set on demand. */
         public void addChange(int x, int y, int z, int previous, int current) {
             checkOpen();
@@ -171,8 +180,9 @@ public final class History {
             BiomeChangeSet cached = currentBiomeSection;
             if (cached != null && cached.chunkX() == chunkX && cached.chunkZ() == chunkZ
                     && cached.sectionY() == sectionY) {
-                cached.add(x, y, z, previous, current);
-                biomeChangeCount++;
+                if (cached.add(x, y, z, previous, current)) {
+                    biomeChangeCount++;
+                }
                 return;
             }
             List<BiomeChangeSet> sets = sectionsOf(biomes, key(chunkX, chunkZ));
@@ -188,14 +198,16 @@ public final class History {
                 sets.add(set);
             }
             currentBiomeSection = set;
-            set.add(x, y, z, previous, current);
-            biomeChangeCount++;
+            if (set.add(x, y, z, previous, current)) {
+                biomeChangeCount++;
+            }
         }
 
         public com.maxlananas.fawebim.core.util.LongObjectMap<List<BiomeChangeSet>> biomeChanges() {
             return biomes;
         }
 
+        /** How many blocks were given another biome. */
         public int biomeChangeCount() {
             return biomeChangeCount;
         }

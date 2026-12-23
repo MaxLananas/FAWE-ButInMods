@@ -194,7 +194,7 @@ final class FabricWorldRegen {
                 return -1;
             }
             Identifier key = live.registryAccess().lookupOrThrow(Registries.BIOME)
-                    .getKey(chunk.getNoiseBiome(x >> 2, y >> 2, z >> 2).value());
+                    .getKey(chunk.getBiome(x, y, z).value());
             return key == null ? -1 : FabricRegistries.biomeId(key.toString());
         }
 

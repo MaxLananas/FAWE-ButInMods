@@ -397,9 +397,8 @@ public final class EditSession implements Extent {
             return false;
         }
         ChunkSet chunk = chunkFor(x, z, true);
-        // A biome cell holds 4x4x4 blocks and commands address blocks, so the
-        // buffer is asked first: without this the world would be read 64 times
-        // per cell and every call after the first would record a no-op change.
+        // The buffer is asked first: a stroke that crosses itself would record
+        // the biome the world still holds, once per crossing.
         int previous = chunk.getBiome(x, y, z);
         if (previous == biomeId) {
             return false;
@@ -412,39 +411,30 @@ public final class EditSession implements Extent {
                 return false;
             }
         }
-        if (record != null) {
+        // A biome the engine could not name (-1) is one no undo could write back.
+        if (record != null && previous >= 0) {
             record.addBiome(x, y, z, previous, biomeId);
         }
         chunk.setBiome(x, y, z, biomeId, minY);
+        bufferedWrites++;
+        if (queueEnabled && (++biomesChanged & 0xFFF) == 0) {
+            flushChunksThatAreFull();
+        }
         return true;
     }
 
+    /** How many biomes this edit set, which paces the flushes of {@link #setBiome}. */
+    private int biomesChanged;
+
     /**
-     * Re-applies a recorded run of biome changes, the block equivalent of
-     * {@link #applyChangeSet}, and walked the same way: back to front for an
-     * undo, so a cell changed twice ends on the value it had first.
+     * Re-applies a recorded run of biome changes, the biome equivalent of
+     * {@link #applyChangeSet}. The set keeps the first and the last biome of
+     * each block, so the order its blocks are walked in does not matter.
      */
     public int applyBiomeChangeSet(com.maxlananas.fawebim.core.history.BiomeChangeSet set, boolean undo) {
-        int size = set.size();
-        int changed = 0;
-        if (undo) {
-            int[] values = set.before();
-            for (int i = size - 1; i >= 0; i--) {
-                if (setBiome(set.x(i), set.y(i), set.z(i), values[i])) {
-                    changed++;
-                }
-            }
-        } else {
-            int[] values = set.after();
-            for (int i = 0; i < size; i++) {
-                if (setBiome(set.x(i), set.y(i), set.z(i), values[i])) {
-                    changed++;
-                }
-            }
-        }
-        // Cells that were already at the value the record holds are skipped by
-        // setBiome, so counting the rows would report cells nothing changed.
-        return changed;
+        // Blocks that already have the biome the record holds are skipped by
+        // setBiome, so the size of the set would count blocks nothing changed.
+        return set.forEach(undo, this::setBiome);
     }
 
     @Override
@@ -898,6 +888,9 @@ public final class EditSession implements Extent {
                 for (com.maxlananas.fawebim.core.history.BiomeChangeSet set : sets) {
                     changed += applyBiomeChangeSet(set, false);
                 }
+            }
+            if (queueEnabled && chunks.size() >= MAX_BUFFERED_CHUNKS) {
+                flushQueue();
             }
         }
         if (!record.entities().isEmpty()) {

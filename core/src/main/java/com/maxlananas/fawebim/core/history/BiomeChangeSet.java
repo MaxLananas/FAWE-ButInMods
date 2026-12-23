@@ -1,24 +1,31 @@
 package com.maxlananas.fawebim.core.history;
 
+import com.maxlananas.fawebim.core.world.PackedBlockArray;
+
 /**
  * The recorded biome changes of one chunk section.
  *
- * <p>Minecraft stores biomes per 4x4x4 cell, so a section holds at most 64
- * entries. The cells are packed the same way the game packs them, which keeps an
- * undo of a big {@code //setbiome} run a few hundred bytes per section.</p>
+ * <p>Minecraft keeps one biome per block since 26.4, so a section holds up to
+ * 4096 changes where the 4x4x4 cells before it held 64. Nearly all of them say
+ * the same two biomes, so what a block had and what it was given are packed the
+ * way the blocks of a section are: a full section costs under three kilobytes
+ * instead of the forty-eight three plain arrays would take, which is what a
+ * {@code //setbiome} over whole columns is made of.</p>
+ *
+ * <p>A block written twice keeps the biome it had first and the one it was
+ * given last.</p>
  */
 public final class BiomeChangeSet {
 
-    private int[] cells = new int[16];
-    private int[] before = new int[16];
-    private int[] after = new int[16];
+    private final PackedBlockArray before = new PackedBlockArray(1);
+    private final PackedBlockArray after = new PackedBlockArray(1);
     private int size;
     private final int chunkX;
     private final int chunkZ;
     private final int sectionY;
 
     public BiomeChangeSet(int chunkX, int chunkZ, int sectionY) {
-        // sectionY is the section index, as in ChangeSet; y() shifts it back up.
+        // sectionY is the section index, as in ChangeSet.
         this.chunkX = chunkX;
         this.chunkZ = chunkZ;
         this.sectionY = sectionY;
@@ -36,66 +43,78 @@ public final class BiomeChangeSet {
         return sectionY;
     }
 
-    /** The bytes this set keeps: its three cell arrays, as {@link ChangeSet#bytes()}. */
+    /** The bytes this set keeps: its two packed arrays, as {@link ChangeSet#bytes()}. */
     public long bytes() {
-        return (long) (cells.length + before.length + after.length) * Integer.BYTES;
+        return before.bytes() + after.bytes();
     }
 
+    /** How many blocks have a change here. */
     public int size() {
         return size;
     }
 
+    /** Records a change; returns true for the first one of a block. */
+    public boolean add(int x, int y, int z, int previous, int current) {
+        int index = (y & 15) << 8 | (z & 15) << 4 | (x & 15);
+        after.put(index, current);
+        if (before.isWritten(index)) {
+            return false;
+        }
+        before.put(index, previous);
+        size++;
+        return true;
+    }
+
+    /** Receives one block and a biome; returning true counts it. */
+    @FunctionalInterface
+    public interface Visitor {
+
+        boolean visit(int x, int y, int z, int biomeId);
+    }
+
+    /**
+     * Hands over every changed block with the biome it had, or the one it was
+     * given.
+     *
+     * @return how many visits reported true
+     */
+    public int forEach(boolean previous, Visitor visitor) {
+        PackedBlockArray values = previous ? before : after;
+        int baseX = chunkX << 4;
+        int baseY = sectionY << 4;
+        int baseZ = chunkZ << 4;
+        int[] counted = {0};
+        values.forEachWritten(index -> {
+            if (visitor.visit(baseX + (index & 15), baseY + (index >> 8), baseZ + (index >> 4 & 15),
+                    values.get(index))) {
+                counted[0]++;
+            }
+        });
+        return counted[0];
+    }
+
+    /** The changed blocks as {@code y << 8 | z << 4 | x}, in that order, as the snapshot file writes them. */
     public int[] cells() {
+        int[] cells = new int[size];
+        int[] at = {0};
+        before.forEachWritten(index -> cells[at[0]++] = index);
         return cells;
     }
 
+    /** The biomes the blocks of {@link #cells()} had. */
     public int[] before() {
-        return before;
+        return column(before);
     }
 
+    /** The biomes the blocks of {@link #cells()} were given. */
     public int[] after() {
-        return after;
+        return column(after);
     }
 
-    public void add(int x, int y, int z, int previous, int current) {
-        if (size == cells.length) {
-            int length = cells.length * 2;
-            cells = java.util.Arrays.copyOf(cells, length);
-            before = java.util.Arrays.copyOf(before, length);
-            after = java.util.Arrays.copyOf(after, length);
-        }
-        cells[size] = (((y >> 2) & 3) << 4) | (((z >> 2) & 3) << 2) | ((x >> 2) & 3);
-        before[size] = previous;
-        after[size] = current;
-        size++;
-    }
-
-    /** Appends one cell while a snapshot is being read back. */
-    public void restore(int cell, int biomeId) {
-        if (size == cells.length) {
-            int length = cells.length * 2;
-            cells = java.util.Arrays.copyOf(cells, length);
-            before = java.util.Arrays.copyOf(before, length);
-            after = java.util.Arrays.copyOf(after, length);
-        }
-        cells[size] = cell;
-        before[size] = biomeId;
-        after[size] = biomeId;
-        size++;
-    }
-
-    /** World X of the cell stored at that slot. */
-    public int x(int slot) {
-        return (chunkX << 4) + ((cells[slot] & 3) << 2);
-    }
-
-    /** World Y of the cell stored at that slot. */
-    public int y(int slot) {
-        return (sectionY << 4) + (((cells[slot] >> 4) & 3) << 2);
-    }
-
-    /** World Z of the cell stored at that slot. */
-    public int z(int slot) {
-        return (chunkZ << 4) + (((cells[slot] >> 2) & 3) << 2);
+    private int[] column(PackedBlockArray values) {
+        int[] column = new int[size];
+        int[] at = {0};
+        values.forEachWritten(index -> column[at[0]++] = values.get(index));
+        return column;
     }
 }

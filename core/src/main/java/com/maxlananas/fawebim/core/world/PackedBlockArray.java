@@ -76,6 +76,12 @@ public final class PackedBlockArray {
         this.data = new long[longCount];
     }
 
+    /** The bytes the arrays of this section take. */
+    public long bytes() {
+        return (long) (data.length + written.length) * Long.BYTES
+                + (long) (palette.length + indexKeys.length + indexValues.length) * Integer.BYTES;
+    }
+
     /** The long a cell lives in. */
     private int slotOf(int index) {
         return (int) ((index * valuesMagic) >>> 32);

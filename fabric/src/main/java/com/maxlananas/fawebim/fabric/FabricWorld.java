@@ -350,17 +350,17 @@ public final class FabricWorld implements World {
      *
      * <p>{@code //copy -b} and {@code //setbiome} ask this of every block of a
      * selection, and the answer used to cost a registry lookup, a name built from
-     * the key and a map lookup - per block, for a value that only changes when the
-     * column enters another 4x4x4 cell. The last holder and the last id are kept,
-     * which answers the run a copy walks in an identity comparison.</p>
+     * the key and a map lookup - per block, for a value that few neighbours
+     * differ in. The last holder and the last id are kept, which answers the run
+     * a copy walks in an identity comparison.</p>
      */
     @Override
     public int getBiome(int x, int y, int z) {
-        BlockPos pos = new BlockPos(x, Math.max(minY(), Math.min(maxY(), y)), z);
         // The table of names to ids is rebuilt when a reload replaced the
         // registries of the server, see FabricRegistries#ensure.
         FabricRegistries.ensure(level.registryAccess());
-        var holder = level.getBiome(pos);
+        // The chunk itself clamps a position outside the build height.
+        var holder = chunkAt(x >> 4, z >> 4).getBiome(x, y, z);
         // The cached id is only valid for the numbering it was read under: a
         // datapack reload renumbers the biomes, and answering with the id of the
         // holder from before it would write the wrong biome.
@@ -439,8 +439,6 @@ public final class FabricWorld implements World {
         if (sectionIndex < 0 || sectionIndex >= chunk.getSections().length) {
             return false;
         }
-        // The biome palette is a 4x4x4 grid inside each section; sections are
-        // 16 blocks tall, so the low bits of Y address the cell directly.
         // The game hands the biome grid out as a read-only view; it is the
         // writable palette container in every chunk that exists, which is how
         // WorldEdit's own Fabric adapter writes biomes on this version too.
@@ -448,13 +446,7 @@ public final class FabricWorld implements World {
         PalettedContainer<Holder<net.minecraft.world.level.biome.Biome>> container =
                 (PalettedContainer<Holder<net.minecraft.world.level.biome.Biome>>) chunk
                         .getSection(sectionIndex).getBiomes();
-        // A biome palette holds four cells per axis of a section, so a block
-        // coordinate reaches its cell by dropping the low two bits of its
-        // offset in the section: ((x & 15) >> 2). `x & 3` is the same number
-        // only for the first four blocks of each axis; past them it named
-        // another cell, so //setbiome wrote three quarters of its biomes in the
-        // wrong place.
-        container.getAndSetUnchecked((x & 15) >> 2, (y & 15) >> 2, (z & 15) >> 2, biomeHolder(biomeId));
+        container.getAndSetUnchecked(x & 15, y & 15, z & 15, biomeHolder(biomeId));
         chunk.markUnsaved();
         return true;
     }
@@ -688,7 +680,7 @@ public final class FabricWorld implements World {
             }
         }
 
-        // 3. Biomes, written straight into the section's 4x4x4 palette.
+        // 3. Biomes, written straight into the section's palette.
         if (set.hasBiomes()) {
             applyBiomes(chunk, set);
         }
@@ -796,54 +788,27 @@ public final class FabricWorld implements World {
         }
     }
 
-    /** Writes the chunk buffer's biomes into the section palettes. */
+    /** Writes the chunk buffer's biomes into the section palettes, one per block since 26.4. */
     private void applyBiomes(LevelChunk chunk, ChunkSet set) {
         FabricRegistries.ensure(level.registryAccess());
-        for (int sectionIndex = 0; sectionIndex < chunk.getSectionsCount(); sectionIndex++) {
-            LevelChunkSection section = chunk.getSection(sectionIndex);
-            if (section == null) {
-                continue;
-            }
-            // The buffer holds biomes by block Y (ChunkSet#getBiome divides it
-            // by sixteen to find its section and by four to find its cell), so
-            // the section has to be turned back into the height of its bottom
-            // block before anything is read out of it. Passing the section
-            // coordinate itself asked for y = 0..12 of the buffer for every
-            // section of the chunk, which read the biomes of the bottom of the
-            // world and wrote them into all 24 sections.
-            int sectionBaseY = chunk.getSectionYFromSectionIndex(sectionIndex) << 4;
-            // Only the sections the buffer holds biomes for, and read straight
-            // out of its own arrays: asking the buffer for every cell of every
-            // section of the chunk was 1536 lookups - each recomputing the
-            // section and the cell index - to write the 64 cells of the one
-            // section a //setbiome touched.
-            int bufferedSection = (sectionBaseY >> 4) - set.minSection();
-            int[] cells = bufferedSection < 0 || bufferedSection >= set.sectionCount()
-                    ? null : set.biomes()[bufferedSection];
-            if (cells == null) {
+        PackedBlockArray[] sections = set.biomes();
+        for (int index = 0; index < sections.length; index++) {
+            PackedBlockArray buffered = sections[index];
+            int sectionIndex = chunk.getSectionIndexFromSectionY(set.minSection() + index);
+            if (buffered == null || sectionIndex < 0 || sectionIndex >= chunk.getSectionsCount()) {
                 continue;
             }
             @SuppressWarnings("unchecked")
             PalettedContainer<Holder<net.minecraft.world.level.biome.Biome>> container =
-                    (PalettedContainer<Holder<net.minecraft.world.level.biome.Biome>>) section.getBiomes();
-            boolean touched = false;
-            for (int cell = 0; cell < cells.length; cell++) {
-                int biomeId = cells[cell];
-                if (biomeId < 0) {
-                    continue;
+                    (PalettedContainer<Holder<net.minecraft.world.level.biome.Biome>>) chunk
+                            .getSection(sectionIndex).getBiomes();
+            buffered.forEachWritten(local -> {
+                var holder = biomeHolder(buffered.get(local));
+                if (holder != null) {
+                    container.getAndSetUnchecked(local & 15, local >> 8, (local >> 4) & 15, holder);
                 }
-                var holder = biomeHolder(biomeId);
-                if (holder == null) {
-                    continue;
-                }
-                // The cell index is the one ChunkSet#setBiome used: y in the top
-                // two bits, then z, then x.
-                container.getAndSetUnchecked(cell & 3, (cell >> 4) & 3, (cell >> 2) & 3, holder);
-                touched = true;
-            }
-            if (touched) {
-                chunk.markUnsaved();
-            }
+            });
+            chunk.markUnsaved();
         }
     }
 

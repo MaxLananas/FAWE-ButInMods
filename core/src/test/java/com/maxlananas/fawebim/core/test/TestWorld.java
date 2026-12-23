@@ -185,12 +185,12 @@ public final class TestWorld implements World {
 
     @Override
     public int getBiome(int x, int y, int z) {
-        return biomes.getOrDefault(key(x, 0, z), 1);
+        return biomes.getOrDefault(key(x, y, z), 1);
     }
 
     @Override
     public boolean setBiome(int x, int y, int z, int biomeId) {
-        biomes.put(key(x, 0, z), biomeId);
+        biomes.put(key(x, y, z), biomeId);
         return true;
     }
 
@@ -259,7 +259,7 @@ public final class TestWorld implements World {
                             int worldZ = (set.chunkZ() << 4) + z;
                             int biome = set.getBiome(worldX, worldY, worldZ);
                             if (biome >= 0) {
-                                biomes.put(key(worldX, 0, worldZ), biome);
+                                biomes.put(key(worldX, worldY, worldZ), biome);
                             }
                         }
                     }

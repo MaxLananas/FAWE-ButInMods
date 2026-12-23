@@ -46,6 +46,7 @@ final class RegionCopyTests {
         moveOverItsOwnSelection();
         moveLeavesThePatternBehind();
         moveCarriesDataAndEntities();
+        moveCarriesTheBiomeOfEachBlock();
         directionsReadLikeWorldEdit();
         flipAndExpandTakeRelativeDirections();
     }
@@ -344,6 +345,31 @@ final class RegionCopyTests {
                 .filter(entity -> entity.type().equals("minecraft:cow")).count());
         checkEquals("-s moved the selection", new BlockVector3(2, 71, 5),
                 actor.session().getSelection(world).getMinimumPoint());
+    }
+
+    /**
+     * The biomes of a move over its own selection: the queue is small enough
+     * for the edit to write part of them before it has read the others.
+     */
+    private static void moveCarriesTheBiomeOfEachBlock() {
+        TestActor actor = actor("move-biomes");
+        TestWorld world = (TestWorld) actor.world();
+        com.maxlananas.fawebim.core.region.Region region = new com.maxlananas.fawebim.core.region.CuboidRegion(
+                new BlockVector3(0, 64, 0), new BlockVector3(39, 75, 39));
+        java.util.function.IntBinaryOperator held = (x, z) -> 2 + Math.floorMod(x + 2 * z, 7);
+        region.forEachPosition((x, y, z) -> world.setBiome(x, y, z, held.applyAsInt(x, z)));
+        com.maxlananas.fawebim.core.platform.Config config = com.maxlananas.fawebim.core.platform.Config.get();
+        int target = config.queueTargetSize;
+        config.queueTargetSize = 4096;
+        try {
+            run(actor, "//pos1 0,64,0");
+            run(actor, "//pos2 39,75,39");
+            run(actor, "//move 1 east -b");
+        } finally {
+            config.queueTargetSize = target;
+        }
+        checkEquals("//move -b gives each block the biome it had", 0L, region.forEachPosition((x, y, z) ->
+                world.getBiome(x + 1, y, z) != held.applyAsInt(x, z)));
     }
 
     private static void directionsReadLikeWorldEdit() {

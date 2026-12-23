@@ -82,8 +82,10 @@ final class MaskSyntaxTests {
     private static void biomesAreMasks(TestActor actor) {
         TestWorld world = (TestWorld) actor.world();
         int desert = BlockState.registry().biome("desert");
-        for (int z = 0; z < 8; z++) {
-            world.setBiome(0, 60, z, desert);
+        for (int y = 60; y <= 66; y++) {
+            for (int z = 0; z < 8; z++) {
+                world.setBiome(0, y, z, desert);
+            }
         }
         check("$desert is a biome mask", counts(actor, "$desert", 56));
         check("$[desert,ocean] takes several", counts(actor, "$[desert,ocean]", 448));

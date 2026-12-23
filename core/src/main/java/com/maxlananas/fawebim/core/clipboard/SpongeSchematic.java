@@ -176,60 +176,63 @@ final class SpongeSchematic {
     /**
      * The clipboard's biomes, paletted as the blocks are: in v3 one per block
      * under {@code Biomes}, in v2 one per column under {@code BiomePalette} and
-     * {@code BiomeData}, from the lowest cell of the column that has one. The
-     * format cannot leave a block out, so one whose cell the clipboard has no
-     * biome for - outside the region of a copy that was not a box - takes the
-     * biome the clipboard holds most.
+     * {@code BiomeData}, from the lowest block of the column that has one. The
+     * format cannot leave a block out, so one the clipboard has no biome for -
+     * outside the region of a copy that was not a box - takes the biome the
+     * clipboard holds most.
      */
     private static void writeBiomes(BlockArrayClipboard clipboard, BlockBox box, int version, NbtCompound body) {
-        BlockVector3 world = clipboard.worldOffset();
-        int[] grid = {world.x(), world.y(), world.z()};
-        int cellMinX = (box.minX() + grid[0]) >> 2;
-        int cellMinY = (box.minY() + grid[1]) >> 2;
-        int cellMinZ = (box.minZ() + grid[2]) >> 2;
-        int cellsX = ((box.maxX() + grid[0]) >> 2) - cellMinX + 1;
-        int cellsY = ((box.maxY() + grid[1]) >> 2) - cellMinY + 1;
-        int cellsZ = ((box.maxZ() + grid[2]) >> 2) - cellMinZ + 1;
-        // The palette index of each cell, found once per cell rather than once per block.
-        int[] cells = new int[cellsX * cellsY * cellsZ];
+        if (!clipboard.hasBiomes()) {
+            return;
+        }
+        // Neighbouring blocks nearly always share their biome, so the map is
+        // only asked when the biome changes along the walk.
         Map<Integer, Integer> indexOf = new java.util.LinkedHashMap<>();
-        Map<Integer, Integer> uses = new java.util.HashMap<>();
-        for (int cy = 0; cy < cellsY; cy++) {
-            for (int cz = 0; cz < cellsZ; cz++) {
-                for (int cx = 0; cx < cellsX; cx++) {
-                    int biome = clipboard.getBiome(((cellMinX + cx) << 2) - grid[0],
-                            ((cellMinY + cy) << 2) - grid[1], ((cellMinZ + cz) << 2) - grid[2]);
-                    int cell = (cy * cellsZ + cz) * cellsX + cx;
+        long[] uses = new long[8];
+        int last = -1;
+        int index = 0;
+        for (int y = box.minY(); y <= box.maxY(); y++) {
+            for (int z = box.minZ(); z <= box.maxZ(); z++) {
+                for (int x = box.minX(); x <= box.maxX(); x++) {
+                    int biome = clipboard.getBiome(x, y, z);
                     if (biome < 0) {
-                        cells[cell] = -1;
                         continue;
                     }
-                    cells[cell] = indexOf.computeIfAbsent(biome, id -> indexOf.size());
-                    uses.merge(biome, 1, Integer::sum);
+                    if (biome != last) {
+                        last = biome;
+                        index = indexOf.computeIfAbsent(biome, id -> indexOf.size());
+                        if (index == uses.length) {
+                            uses = Arrays.copyOf(uses, uses.length * 2);
+                        }
+                    }
+                    uses[index]++;
                 }
             }
         }
-        if (uses.isEmpty()) {
+        if (indexOf.isEmpty()) {
             return;
         }
-        int common = indexOf.get(uses.entrySet().stream().max(Map.Entry.comparingByValue()).orElseThrow().getKey());
-        for (int i = 0; i < cells.length; i++) {
-            if (cells[i] < 0) {
-                cells[i] = common;
+        int common = 0;
+        for (int i = 1; i < indexOf.size(); i++) {
+            if (uses[i] > uses[common]) {
+                common = i;
             }
         }
         BlockStateRegistry registry = BlockState.registry();
         NbtCompound palette = new NbtCompound();
-        indexOf.forEach((biome, index) -> palette.putInt(registry.biomeName(biome), index));
+        indexOf.forEach((biome, at) -> palette.putInt(registry.biomeName(biome), at));
 
         if (version >= 3) {
             VarIntBuffer data = new VarIntBuffer((int) box.volume());
             for (int y = box.minY(); y <= box.maxY(); y++) {
-                int rowY = (((y + grid[1]) >> 2) - cellMinY) * cellsZ;
                 for (int z = box.minZ(); z <= box.maxZ(); z++) {
-                    int row = (rowY + ((z + grid[2]) >> 2) - cellMinZ) * cellsX - cellMinX;
                     for (int x = box.minX(); x <= box.maxX(); x++) {
-                        data.write(cells[row + ((x + grid[0]) >> 2)]);
+                        int biome = clipboard.getBiome(x, y, z);
+                        if (biome >= 0 && biome != last) {
+                            last = biome;
+                            index = indexOf.get(biome);
+                        }
+                        data.write(biome < 0 ? common : index);
                     }
                 }
             }
@@ -241,19 +244,12 @@ final class SpongeSchematic {
         }
         VarIntBuffer data = new VarIntBuffer(box.width() * box.length());
         for (int z = box.minZ(); z <= box.maxZ(); z++) {
-            int cz = ((z + grid[2]) >> 2) - cellMinZ;
             for (int x = box.minX(); x <= box.maxX(); x++) {
-                int cx = ((x + grid[0]) >> 2) - cellMinX;
-                int index = common;
-                for (int cy = 0; cy < cellsY; cy++) {
-                    int cell = (cy * cellsZ + cz) * cellsX + cx;
-                    if (clipboard.getBiome(((cellMinX + cx) << 2) - grid[0], ((cellMinY + cy) << 2) - grid[1],
-                            ((cellMinZ + cz) << 2) - grid[2]) >= 0) {
-                        index = cells[cell];
-                        break;
-                    }
+                int biome = -1;
+                for (int y = box.minY(); biome < 0 && y <= box.maxY(); y++) {
+                    biome = clipboard.getBiome(x, y, z);
                 }
-                data.write(index);
+                data.write(biome < 0 ? common : indexOf.get(biome));
             }
         }
         body.put("BiomePalette", palette);
@@ -443,9 +439,8 @@ final class SpongeSchematic {
 
     /**
      * Reads the biomes of a v3 file ({@code Biomes}, one per block) or of a v2
-     * one ({@code BiomePalette} and {@code BiomeData}, one per column). The
-     * clipboard keeps one per cell of the grid, the first position of each
-     * cell inside the schematic giving it. Biome data that does not match the
+     * one ({@code BiomePalette} and {@code BiomeData}, one per column, which
+     * every block of the column takes). Biome data that does not match the
      * size is left out with a warning: the blocks are still good.
      */
     private static void readBiomes(String name, BlockArrayClipboard clipboard, NbtCompound body, int width,
@@ -486,14 +481,10 @@ final class SpongeSchematic {
                     + " left out: " + String.join(", ", unknown.stream().limit(5).toList())
                     + (unknown.size() > 5 ? ", ..." : ""));
         }
-        BlockVector3 world = clipboard.worldOffset();
-        int[] grid = {world.x(), world.y(), world.z()};
         int layers = perBlock ? height : 1;
         int cursor = 0;
         for (int y = 0; y < layers; y++) {
-            boolean firstY = y == 0 || ((y + grid[1]) & 3) == 0;
             for (int z = 0; z < length; z++) {
-                boolean firstZ = z == 0 || ((z + grid[2]) & 3) == 0;
                 for (int x = 0; x < width; x++) {
                     int index = 0;
                     int shift = 0;
@@ -503,9 +494,6 @@ final class SpongeSchematic {
                         index |= (b & 0x7F) << shift;
                         shift += 7;
                     } while (b < 0);
-                    if (!firstY || !firstZ || (x != 0 && ((x + grid[0]) & 3) != 0)) {
-                        continue;
-                    }
                     int biome = index >= 0 && index < ids.length ? ids[index] : -1;
                     if (biome < 0) {
                         continue;
@@ -513,11 +501,8 @@ final class SpongeSchematic {
                     if (perBlock) {
                         clipboard.setBiome(x, y, z, biome);
                     } else {
-                        // A column's biome goes to every cell above it: the
-                        // first one ends where the grid does, the others are
-                        // four blocks high.
-                        for (int cellY = 0; cellY < height; cellY += cellY == 0 ? 4 - (grid[1] & 3) : 4) {
-                            clipboard.setBiome(x, cellY, z, biome);
+                        for (int blockY = 0; blockY < height; blockY++) {
+                            clipboard.setBiome(x, blockY, z, biome);
                         }
                     }
                 }
