@@ -2,11 +2,12 @@ plugins {
     // The Loom for an unobfuscated Minecraft (26.1 and newer).  The old
     // `fabric-loom` id only knows obfuscated versions and remapping, and there
     // is nothing left to remap: the game ships with Mojang's own names.
-    id("net.fabricmc.fabric-loom") version "1.19.1"
+    // 1.19.7 is the first 1.19 that reads the library versions of 26.4.
+    id("net.fabricmc.fabric-loom") version "1.19.7"
     `java-library`
 }
 
-description = "FAWE-BIM — Fabric platform adapter for Minecraft 26.3."
+description = "FAWE-BIM — Fabric platform adapter for Minecraft 26.4."
 
 val minecraftVersion = property("minecraft_version") as String
 val loaderVersion = property("fabric_loader_version") as String
