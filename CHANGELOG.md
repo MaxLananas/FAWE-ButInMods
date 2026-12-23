@@ -5,6 +5,44 @@ each of the **72** defects found so far — is internal; the entries below quote
 
 ---
 
+## 1.4.0 — Minecraft 26.4
+
+The mod is now built for **Minecraft 26.4** (Deep Freeze, 8 December 2026), on Java 25, against Fabric
+Loader 0.20.1 and Fabric API 0.169.4+26.4, with Loom 1.19.7 and Gradle 9.8.2. It needs Fabric API
+**0.169.0** or newer: the permission check its commands use does not exist before that. Mod Menu
+22.0.0-rc.3 is the client's optional menu build, and the files the mod writes now declare data version
+**5136**.
+
+### The port
+
+| Area | What 26.4 changed | What the mod does |
+| --- | --- | --- |
+| Biomes | a section keeps **one biome per block** where it kept one per 4×4×4 cell, and the lookup no longer blurs the borders | every biome path works by block: `//setbiome`, `//generatebiome`, `//copy -b`, `//move -b`, `//regen`, masks, schematics, snapshots and the history |
+| Commands | the command tree is written out for its parsers: a Brigadier argument type, a plain `requires` predicate or a plain suggestion provider compiles and then fails when a world loads | the tree uses the game's own `StringArgument` and `SuggestionProviders.serverOnly`, and Fabric's `PermissionPredicates` for who may run it |
+| Structures | `Structure#generate` lost its reference count and answers nothing when there is no start | `//structure` reads the missing start as "did not generate" |
+| Worldgen | `ServerLevel` no longer takes the debug flag and the biome zoom seed | `//regen` builds its temporary level without them |
+| Screens | the render state is extracted without the mouse position, and a text field has an editing mode | the settings screen reads the mouse from the graphics, and lets a field take its keys first |
+| Content | the frostbite and its ice ball | `/butcher` counts the frostbite as hostile, `/remove projectiles` takes the ice ball |
+
+The 25 new blocks need nothing from the mod: patterns, masks and transforms read the block registry.
+
+### What a builder notices
+
+- **Biome edits have the shape that was asked for.** A sphere of biome is a sphere, and a copy shifted by
+  one block carries its biomes one block along, instead of both snapping to a grid of four.
+- **Biome commands count blocks**, not cells: `//setbiome` over a full section answers 4096 where it
+  answered 64.
+- **A biome edit costs more, and is kept small.** There are 64 times as many values, so the history packs
+  them like blocks - 2.5 KB for a full section that held one or two biomes - and a large edit is written
+  out as it goes.
+- **Old snapshots still restore.** A `.snap` file from an earlier version holds cells, and each one is
+  given back to the 64 blocks it covered. The other way does not work: an earlier version misreads the
+  biomes of a new file.
+- **Enter confirms a field of the settings screen again.** The screen compared the key with the GLFW codes
+  that 26.3 had replaced by SDL's.
+
+---
+
 ## 1.3.0 — Minecraft 26.3
 
 The mod is now built for **Minecraft 26.3** (Wilderness Bound, 15 September 2026), on Java 25, against
