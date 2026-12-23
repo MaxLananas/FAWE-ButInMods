@@ -1043,8 +1043,8 @@ public final class FabricWorld implements World {
                     level.registryAccess(), generator, generator.getBiomeSource(), climate,
                     chunks.randomState(), level.getStructureTemplateManager(), level.getSeed(),
                     ChunkPos.containing(new BlockPos(pos.x(), pos.y(), pos.z())),
-                    0, edit.level(), biome -> true);
-            if (!start.isValid()) {
+                    edit.level(), biome -> true);
+            if (start == null) {
                 return false;
             }
             BoundingBox box = start.getBoundingBox();

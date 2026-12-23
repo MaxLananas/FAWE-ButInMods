@@ -61,10 +61,9 @@ final class FabricWorldRegen {
         // generator, dimension and seed.
         if (options.shouldUseSeed()) {
             throw new UnsupportedOperationException(
-                    "Minecraft 26.3 does not support overriding the seed for //regen");
+                    "Minecraft 26.4 does not support overriding the seed for //regen");
         }
         MinecraftServer server = level.getServer();
-        long seed = level.getSeed();
         Path folder = null;
         LevelStorageSource.LevelStorageAccess access = null;
         ServerLevel generated = null;
@@ -74,7 +73,7 @@ final class FabricWorldRegen {
             generated = new ServerLevel(server, Util.backgroundExecutor(), access,
                     (ServerLevelData) level.getLevelData(), level.dimension(),
                     new LevelStem(level.dimensionTypeRegistration(), level.getChunkSource().getGenerator()),
-                    level.isDebug(), seed, List.of(), false);
+                    List.of(), false);
             Map<Long, ChunkAccess> made = generateChunks(generated, chunks);
             return new Terrain(level, generated, access, folder, made);
         } catch (Exception | LinkageError failure) {
