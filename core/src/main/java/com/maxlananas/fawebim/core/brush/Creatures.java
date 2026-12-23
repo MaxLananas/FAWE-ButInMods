@@ -71,7 +71,7 @@ public final class Creatures {
             "minecraft:stray", "minecraft:vex", "minecraft:vindicator", "minecraft:witch", "minecraft:wither",
             "minecraft:wither_skeleton", "minecraft:zoglin", "minecraft:zombie", "minecraft:zombie_villager",
             "minecraft:zombified_piglin", "minecraft:warden", "minecraft:bogged", "minecraft:breeze",
-            "minecraft:creaking", "minecraft:ender_dragon");
+            "minecraft:creaking", "minecraft:ender_dragon", "minecraft:frostbite");
 
     /** The default filter: monsters only, which is what FAWE does without flags. */
     public static Set<Category> hostile() {

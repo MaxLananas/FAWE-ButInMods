@@ -71,7 +71,7 @@ final class DistributionAndButcherTests {
         TestActor actor = new TestActor("ButcherCylinder", world, new BlockVector3(0, 70, 0));
         EntityData edge = mob(world, "minecraft:zombie", 0.5, 70, 20.5);
         EntityData corner = mob(world, "minecraft:zombie", 15.5, 70, 15.5);
-        EntityData above = mob(world, "minecraft:zombie", 0.5, 250, 0.5);
+        EntityData above = mob(world, "minecraft:frostbite", 0.5, 250, 0.5);
         EntityData pig = mob(world, "minecraft:pig", 1.5, 70, 1.5);
         String answer = answer(actor, "//butcher");
         check("//butcher kills within the default radius of 20 (" + answer + ")",

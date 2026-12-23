@@ -82,7 +82,7 @@ public final class EntityRemovers {
             "minecraft:fireball", "minecraft:small_fireball", "minecraft:dragon_fireball",
             "minecraft:wither_skull", "minecraft:firework_rocket", "minecraft:llama_spit",
             "minecraft:shulker_bullet", "minecraft:fishing_bobber", "minecraft:wind_charge",
-            "minecraft:breeze_wind_charge");
+            "minecraft:breeze_wind_charge", "minecraft:ice_ball");
 
     /** The types named by a word, or {@code null} when no filter answers to it. */
     public static Type find(String word) {
