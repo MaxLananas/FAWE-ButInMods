@@ -10,7 +10,6 @@ import com.maxlananas.fawebim.core.platform.Config;
 import com.maxlananas.fawebim.core.session.SessionManager;
 import com.maxlananas.fawebim.core.world.BlockState;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
@@ -22,8 +21,14 @@ import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.permission.v1.PermissionContext;
+import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.SuggestionProviders;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.world.InteractionHand;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -280,16 +285,32 @@ public final class FaweMod implements ModInitializer {
                 continue;
             }
             LiteralArgumentBuilder<CommandSourceStack> builder = build(child);
-            // Who may use the mod is decided in one place, FabricActor.mayEdit,
-            // which the clicks of the wand, the tools and the brushes answer to
-            // as well. A command block and a function are automated sources and
-            // are the ones command-block-support governs - they are the sources
-            // that refuse the success messages a console wants.
-            builder.requires(source -> FabricActor.mayEdit(source)
-                    && (source.getEntity() != null || source.source.acceptsSuccess()
-                        || Config.get().commandBlockSupport));
+            // 26.4 writes the tree out for its parsers and refuses a plain
+            // predicate; Fabric's wrapper is the one that may ask the mod.
+            builder.requires(PermissionPredicates.custom(FaweMod::mayRun, false));
             dispatcher.register(builder);
         }
+    }
+
+    /**
+     * Whether a source may run the commands of the mod.
+     *
+     * <p>Who may use the mod is decided in one place, FabricActor.mayEdit, which
+     * the clicks of the wand, the tools and the brushes answer to as well. A
+     * command block and a function are automated sources and are the ones
+     * command-block-support governs: a command block refuses the success
+     * messages a console wants, and a function is parsed when it loads, on
+     * behalf of no source at all.</p>
+     */
+    private static boolean mayRun(PermissionContext context) {
+        CommandSourceStack source = context.get(PermissionContext.COMMAND_SOURCE_STACK);
+        if (source == null) {
+            return Config.get().commandBlockSupport
+                    && context.permissionLevel().isEqualOrHigherThan(PermissionLevel.GAMEMASTERS);
+        }
+        return FabricActor.mayEdit(source)
+                && (source.getEntity() != null || source.source.acceptsSuccess()
+                    || Config.get().commandBlockSupport);
     }
 
     /**
@@ -341,8 +362,9 @@ public final class FaweMod implements ModInitializer {
             return builder;
         }
         builder.executes(context -> run(context.getSource(), node.entry.name));
-        builder.then(argument("arguments", StringArgumentType.greedyString())
-                .suggests((context, suggestions) -> suggest(node.entry, suggestions, context.getSource()))
+        builder.then(argument("arguments", StringArgument.greedyString())
+                .suggests(SuggestionProviders.serverOnly((server, context, suggestions) ->
+                        suggest(node.entry, suggestions, server)))
                 .executes(context -> run(context.getSource(),
                         node.entry.name + " " + context.getArgument("arguments", String.class))));
         return builder;
@@ -381,10 +403,12 @@ public final class FaweMod implements ModInitializer {
      * a filter, the biomes of a biome argument, the features of a feature - plus
      * whatever the command computes from the text typed so far, which is where
      * the setting keys of {@code /fawebim} come from. See
-     * {@link com.maxlananas.fawebim.core.command.Suggestions#forLine}.
+     * {@link com.maxlananas.fawebim.core.command.Suggestions#forLine}. A
+     * completion only asks the world for the names of the server's registries,
+     * so any level answers it.
      */
     private static CompletableFuture<Suggestions> suggest(CommandRegistry.Entry entry, SuggestionsBuilder whole,
-                                                          CommandSourceStack source) {
+                                                          MinecraftServer server) {
         // Depending on where the cursor is Brigadier hands back the text from
         // the argument's start, which may still carry the separating space.
         String remaining = whole.getRemaining();
@@ -396,7 +420,7 @@ public final class FaweMod implements ModInitializer {
             remaining = remaining.substring(1);
         }
         for (String suggestion : com.maxlananas.fawebim.core.command.Suggestions.forLine(entry, remaining,
-                () -> new FabricWorld(source.getLevel()))) {
+                () -> new FabricWorld(server.overworld()))) {
             builder.suggest(suggestion);
         }
         return builder.buildFuture();
