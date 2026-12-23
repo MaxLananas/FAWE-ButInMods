@@ -287,7 +287,7 @@ public final class ConfigurationScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
         // A dimmed world behind a raised panel, a header for what is shown and a
         // sidebar for the groups; the selected group carries an accent bar.
         // Bands rather than a gradient call: the frame stays on the plain fill
@@ -312,7 +312,7 @@ public final class ConfigurationScreen extends Screen {
         graphics.fill(PADDING + SIDEBAR_WIDTH - 5, headerBottom, PADDING + SIDEBAR_WIDTH - 4,
                 panelBottom(), PANEL_BORDER);
 
-        Row hovered = hovered(mouseX, mouseY);
+        Row hovered = hovered(graphics.mouseX(), graphics.mouseY());
         int cardLeft = PADDING + SIDEBAR_WIDTH + 6;
         int cardRight = this.width - PADDING - 6;
         boolean stripe = false;
@@ -330,7 +330,7 @@ public final class ConfigurationScreen extends Screen {
                     changed ? CHANGED : LABEL, false);
         }
 
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        super.extractRenderState(graphics);
 
         int textX = PADDING + SIDEBAR_WIDTH + 10;
         Row described = hovered != null ? hovered : (rows.isEmpty() ? null : rows.get(0));
@@ -383,9 +383,14 @@ public final class ConfigurationScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        // The widgets come first: Enter starts the editing of a field reached
+        // with the arrow keys, and presses a button.
+        if (super.keyPressed(event)) {
+            return true;
+        }
         // Enter, on the main row of keys or on the numpad, confirms the field
         // that holds the focus.
-        if (event.key() == 257 || event.key() == 335) {
+        if (event.isConfirmation()) {
             for (Row row : rows) {
                 if (row.box != null && row.box.isFocused()) {
                     applyRow(row, null);
@@ -393,7 +398,7 @@ public final class ConfigurationScreen extends Screen {
                 }
             }
         }
-        return super.keyPressed(event);
+        return false;
     }
 
     @Override

@@ -225,16 +225,15 @@ def build() -> None:
     case("expect", "//cone stone 10")
     counted("//count stone", 1, 4096)
 
-    # -- the biome cells ----------------------------------------------------
-    # A biome cell is 4x4x4 blocks: the selection covers four cells on each
-    # axis and four on the height, so 64 of them, and the count says how many
-    # were written - fewer the second time, because a cell that already holds
-    # the biome is not changed.
+    # -- the biomes of a box ------------------------------------------------
+    # The game keeps one biome per block since 26.4: the selection is a full
+    # section, 4096 blocks, and the count says how many were changed - fewer
+    # when some of them already hold the biome.
     case("expect", "//pos1 0,64,0")
     case("expect", "//pos2 15,79,15")
-    counted("//setbiome minecraft:desert", 1, 64)
+    counted("//setbiome minecraft:desert", 1, 4096)
     case("expect", "//setbiome minecraft:plains")
-    counted("//setbiome minecraft:desert", 0, 64)
+    counted("//setbiome minecraft:desert", 0, 4096)
 
     # -- history ----------------------------------------------------------
     case("expect", "//set dirt")

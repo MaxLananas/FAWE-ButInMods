@@ -44,8 +44,8 @@
     "accessWidener": "fawebim.accesswidener",
     "depends": {
         "fabricloader": ">=0.20.1",
-        "fabric-api": ">=0.161.0",
-        "minecraft": "26.3",
+        "fabric-api": ">=0.169.0",
+        "minecraft": "26.4",
         "java": ">=25"
     }
 }

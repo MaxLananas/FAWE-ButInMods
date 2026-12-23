@@ -2664,35 +2664,12 @@ public final class Commands {
                     }
                     int biomeId = Parsers.biome(ctx.arg(0));
                     EditSession session = ctx.editSession();
-                    // A biome cell covers 4x4x4 blocks, so each column is asked
-                    // once per cell instead of once per block.
-                    int changed = 0;
-                    BlockVector3 min = ctx.selection().getMinimumPoint();
-                    BlockVector3 max = ctx.selection().getMaximumPoint();
-                    // The walk starts on the first cell boundary and not on the
-                    // lowest block of the selection: stepping by four from a
-                    // height that is not a multiple of four made the last cell
-                    // of every column miss the last iteration, so the top four
-                    // blocks of a selection kept the biome they had. //
-                    // pos1 0,70,0 / //pos2 3,80,3 is cells 68, 72, 76 and 80,
-                    // and the walk from 70 reached 68, 72 and 76.
-                    int firstCellY = min.y() - Math.floorMod(min.y(), 4);
-                    for (int x = min.x(); x <= max.x(); x++) {
-                        for (int z = min.z(); z <= max.z(); z++) {
-                            for (int y = firstCellY; y <= max.y(); y += 4) {
-                                if (!ctx.selection().contains(x, Math.max(y, min.y()), z)) {
-                                    continue;
-                                }
-                                if (session.setBiome(x - Math.floorMod(x, 4), y,
-                                        z - Math.floorMod(z, 4), biomeId)) {
-                                    changed++;
-                                }
-                            }
-                        }
-                    }
+                    int changed = (int) ctx.selection().forEachPosition((x, y, z) -> {
+                        session.checkTimeout();
+                        return session.setBiome(x, y, z, biomeId);
+                    });
                     session.flushQueue();
-                    ctx.actor().message(Msg.success("Changed biome of "
-                            + Msg.count(changed, "biome cell", "biome cells")));
+                    ctx.actor().message(Msg.success("Changed biome of " + Msg.blocks(changed)));
                 };
 
 

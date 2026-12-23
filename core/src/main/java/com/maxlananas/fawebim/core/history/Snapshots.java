@@ -5,6 +5,7 @@ import com.maxlananas.fawebim.core.util.NbtCompound;
 import com.maxlananas.fawebim.core.util.NbtIo;
 import com.maxlananas.fawebim.core.world.BlockState;
 import com.maxlananas.fawebim.core.world.BlockStateRegistry;
+import com.maxlananas.fawebim.core.world.PackedBlockArray;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -250,31 +251,72 @@ public final class Snapshots {
      * Puts the biomes a snapshot recorded back into the world, which is what
      * {@code /snapshot restore -b} does.
      *
-     * @return the number of biome cells restored
+     * @return the number of blocks given their biome back
      */
     public static int restoreBiomes(EditSession session, NbtCompound snapshot) {
         int restored = 0;
-        IntUnaryOperator biomes = biomePalette(snapshot);
-        List<NbtCompound> sections = snapshot.getCompoundList("biomes");
-        for (int s = sections.size() - 1; s >= 0; s--) {
-            NbtCompound section = sections.get(s);
-            com.maxlananas.fawebim.core.history.BiomeChangeSet set =
-                    new com.maxlananas.fawebim.core.history.BiomeChangeSet(
-                            section.getInt("x", 0), section.getInt("z", 0), section.getInt("y", 0));
-            int[] cells = section.getIntArray("i");
-            int[] before = section.getIntArray("b");
-            if (cells == null || before == null) {
-                continue;
-            }
-            for (int i = 0; i < cells.length && i < before.length; i++) {
-                int biome = biomes.applyAsInt(before[i]);
-                if (biome >= 0) {
-                    set.restore(cells[i], biome);
-                }
-            }
+        for (BiomeChangeSet set : biomeSections(snapshot)) {
             restored += session.applyBiomeChangeSet(set, true);
         }
         return restored;
+    }
+
+    /**
+     * The biome changes of a snapshot, section by section. One written before
+     * Minecraft 26.4 names the 4x4x4 cells the game kept biomes in until then,
+     * and each of its rows stands for the 64 blocks of its cell. A block two
+     * rows name keeps what the first one says it had.
+     */
+    private static List<BiomeChangeSet> biomeSections(NbtCompound snapshot) {
+        IntUnaryOperator biomes = biomePalette(snapshot);
+        boolean cells = snapshot.getInt("biomeGrid", 4) == 4;
+        List<BiomeChangeSet> sets = new ArrayList<>();
+        for (NbtCompound section : snapshot.getCompoundList("biomes")) {
+            BiomeChangeSet set = new BiomeChangeSet(
+                    section.getInt("x", 0), section.getInt("z", 0), section.getInt("y", 0));
+            int[] indices = section.getIntArray("i");
+            int[] before = section.getIntArray("b");
+            int[] after = section.getIntArray("a");
+            boolean whole = !cells && !section.contains("i");
+            int rows = whole ? PackedBlockArray.VOLUME : indices.length;
+            for (int row = 0; row < rows; row++) {
+                int previous = biomes.applyAsInt(rowOf(before, row));
+                if (previous < 0) {
+                    continue;
+                }
+                // A biome this server lost can still be undone, not redone.
+                int given = biomes.applyAsInt(rowOf(after, row));
+                int current = given < 0 ? previous : given;
+                int index = whole ? row : indices[row];
+                if (!cells) {
+                    set.add(index & 15, index >> 8 & 15, index >> 4 & 15, previous, current);
+                    continue;
+                }
+                int x = (index & 3) << 2;
+                int y = (index >> 4 & 3) << 2;
+                int z = (index >> 2 & 3) << 2;
+                for (int block = 0; block < 64; block++) {
+                    set.add(x + (block & 3), y + (block >> 4), z + (block >> 2 & 3), previous, current);
+                }
+            }
+            sets.add(set);
+        }
+        return sets;
+    }
+
+    /** The value of a row, in an array that holds a single one when every row has it. */
+    private static int rowOf(int[] values, int row) {
+        return values.length == 1 ? values[0] : row < values.length ? values[row] : -1;
+    }
+
+    /** One value for all when they are the same, as {@link #rowOf} reads them. */
+    private static int[] folded(int[] values) {
+        for (int value : values) {
+            if (value != values[0]) {
+                return values;
+            }
+        }
+        return values.length == 0 ? values : new int[]{values[0]};
     }
 
     /**
@@ -318,7 +360,6 @@ public final class Snapshots {
     public static History.Record toRecord(NbtCompound snapshot) {
         History.Record record = new History.Record(snapshot.getString("description", "imported snapshot"));
         IntUnaryOperator states = blockPalette(snapshot);
-        IntUnaryOperator biomes = biomePalette(snapshot);
         for (NbtCompound section : snapshot.getCompoundList("sections")) {
             int chunkX = section.getInt("x", 0);
             int chunkZ = section.getInt("z", 0);
@@ -339,27 +380,8 @@ public final class Snapshots {
                 record.addChange(x, y, z, previous, current);
             }
         }
-        for (NbtCompound section : snapshot.getCompoundList("biomes")) {
-            int chunkX = section.getInt("x", 0);
-            int chunkZ = section.getInt("z", 0);
-            int sectionY = section.getInt("y", 0);
-            int[] cells = section.getIntArray("i");
-            int[] before = section.getIntArray("b");
-            int[] after = section.getIntArray("a");
-            if (cells == null) {
-                continue;
-            }
-            for (int i = 0; i < cells.length; i++) {
-                int cell = cells[i];
-                int x = (chunkX << 4) + ((cell & 3) << 2);
-                int y = (sectionY << 4) + (((cell >> 4) & 3) << 2);
-                int z = (chunkZ << 4) + (((cell >> 2) & 3) << 2);
-                int previous = i < before.length ? biomes.applyAsInt(before[i]) : -1;
-                int current = i < after.length ? biomes.applyAsInt(after[i]) : previous;
-                if (previous >= 0 && current >= 0) {
-                    record.addBiome(x, y, z, previous, current);
-                }
-            }
+        for (BiomeChangeSet set : biomeSections(snapshot)) {
+            record.add(set);
         }
         for (NbtCompound change : snapshot.getCompoundList("blockEntities")) {
             record.addBlockEntity(change.getInt("x", 0), change.getInt("y", 0), change.getInt("z", 0),
@@ -419,15 +441,19 @@ public final class Snapshots {
         root.putIntArray("max", max[0] == Integer.MIN_VALUE ? new int[]{0, 0, 0} : max);
         root.putList("sections", sections);
         List<NbtCompound> biomes = new ArrayList<>();
-        for (List<com.maxlananas.fawebim.core.history.BiomeChangeSet> sets : record.biomeChanges().values()) {
-            for (com.maxlananas.fawebim.core.history.BiomeChangeSet set : sets) {
+        for (List<BiomeChangeSet> sets : record.biomeChanges().values()) {
+            for (BiomeChangeSet set : sets) {
                 NbtCompound section = new NbtCompound();
                 section.putInt("x", set.chunkX());
                 section.putInt("z", set.chunkZ());
                 section.putInt("y", set.sectionY());
-                section.putIntArray("i", shrink(set.cells(), set.size()));
-                section.putIntArray("b", biomeNames.indices(shrink(set.before(), set.size()).clone()));
-                section.putIntArray("a", biomeNames.indices(shrink(set.after(), set.size()).clone()));
+                // A //setbiome over whole columns fills its sections with one
+                // biome: such a section says so instead of listing 4096 blocks.
+                if (set.size() < PackedBlockArray.VOLUME) {
+                    section.putIntArray("i", set.cells());
+                }
+                section.putIntArray("b", folded(biomeNames.indices(set.before())));
+                section.putIntArray("a", folded(biomeNames.indices(set.after())));
                 biomes.add(section);
             }
         }
@@ -435,6 +461,7 @@ public final class Snapshots {
         // both are written only when the record actually holds them.
         if (!biomes.isEmpty()) {
             root.putList("biomes", biomes);
+            root.putInt("biomeGrid", 1);
             root.putInt("biomeChanges", record.biomeChangeCount());
             root.putList("biomePalette", biomeNames.names());
         }
@@ -505,15 +532,6 @@ public final class Snapshots {
         List<String> names() {
             return names;
         }
-    }
-
-    private static int[] shrink(int[] source, int size) {
-        if (source.length == size) {
-            return source;
-        }
-        int[] copy = new int[size];
-        System.arraycopy(source, 0, copy, 0, size);
-        return copy;
     }
 
     private static Path ownerFolder(String owner) {

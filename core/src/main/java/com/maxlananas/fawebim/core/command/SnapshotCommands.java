@@ -201,7 +201,7 @@ final class SnapshotCommands {
             session.flushQueue();
             ctx.actor().message(Msg.result("Restored", Msg.blocks(restored) + " from "
                     + Msg.value(path.getFileName()).raw()
-                    + (ctx.hasFlag("b") ? ", " + Msg.count(biomes, "biome cell", "biome cells") : "")
+                    + (ctx.hasFlag("b") ? ", " + Msg.count(biomes, "biome", "biomes") : "")
                     + (ctx.hasFlag("e") ? ", " + Msg.count(entities, "entity", "entities") : "")));
         };
     }

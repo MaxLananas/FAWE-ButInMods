@@ -1205,7 +1205,7 @@ public final class SelfTestMain {
         check("log cleared", EditLog.entries().isEmpty());
     }
 
-    private static void testSnapshotRoundTrip() {
+    private static void testSnapshotRoundTrip() throws Exception {
         section("snapshot data");
         TestWorld world = new TestWorld("snapshot");
         world.fillFlat(70);
@@ -1235,9 +1235,52 @@ public final class SelfTestMain {
         check("snapshot restores the biome", Snapshots.restoreBiomes(restore, snapshot) == 1);
         restore.flushQueue();
         checkEquals("biome is back to what it was before the edit", 1, world.getBiome(4, 68, 4));
+        biomesOfSnapshotsOldAndNew(world, session);
         EditSession entityRestore = new EditSession(world, session, "restore entities", false);
         check("snapshot reads the entities", Snapshots.restoreEntities(entityRestore, snapshot) == 0);
         entityRestore.flushQueue();
+    }
+
+    /**
+     * A snapshot keeps a biome per block. One written before 26.4 kept one per
+     * cell of 4x4x4 blocks: its rows still give the 64 blocks of their cell
+     * back. A section whose blocks all changed the same way is written as one
+     * row for all of them.
+     */
+    private static void biomesOfSnapshotsOldAndNew(TestWorld world, LocalSession session) throws Exception {
+        List<String> palette = List.of("minecraft:plains", "minecraft:desert");
+        int plains = BlockState.registry().biome("minecraft:plains");
+        int desert = BlockState.registry().biome("minecraft:desert");
+        // The cell at x 4-7, y 72-75, z 8-11 of the section at y 64.
+        NbtCompound cells = new NbtCompound().putInt("x", 0).putInt("z", 0).putInt("y", 4)
+                .putIntArray("i", new int[]{2 << 4 | 2 << 2 | 1})
+                .putIntArray("b", new int[]{1}).putIntArray("a", new int[]{0});
+        NbtCompound old = new NbtCompound().putList("biomes", List.of(cells)).putList("biomePalette", palette);
+        EditSession restore = new EditSession(world, session, "restore", false);
+        checkEquals("a snapshot of biome cells restores their blocks", 64, Snapshots.restoreBiomes(restore, old));
+        restore.flushQueue();
+        check("where the cell was, and nowhere else", world.getBiome(4, 72, 8) == desert
+                && world.getBiome(7, 75, 11) == desert && world.getBiome(3, 72, 8) != desert
+                && world.getBiome(4, 76, 8) != desert && world.getBiome(4, 72, 12) != desert);
+
+        Region region = new com.maxlananas.fawebim.core.region.CuboidRegion(
+                new BlockVector3(30, 64, 32), new BlockVector3(47, 79, 47));
+        History.Record record = new History.Record("//setbiome");
+        region.forEachPosition((x, y, z) -> {
+            record.addBiome(x, y, z, x < 32 ? desert : plains, x < 32 ? plains : desert);
+            return true;
+        });
+        NbtCompound read = com.maxlananas.fawebim.core.util.NbtIo.read(
+                com.maxlananas.fawebim.core.util.NbtIo.write(Snapshots.of(record, "Alice"), false));
+        check("a section given one biome is one row", read.getCompoundList("biomes").stream()
+                .anyMatch(section -> !section.contains("i") && section.getIntArray("a").length == 1));
+        History.Record back = Snapshots.toRecord(read);
+        checkEquals("a snapshot read back holds every biome", 18 * 16 * 16, back.biomeChangeCount());
+        EditSession redo = new EditSession(world, session, "redo", false);
+        redo.applyRecord(back, false);
+        redo.flushQueue();
+        checkEquals("and gives each block its own again", 0L, region.forEachPosition((x, y, z) ->
+                world.getBiome(x, y, z) != (x < 32 ? plains : desert)));
     }
 
     private static void testClipboardAndSchematic() throws Exception {
@@ -1260,15 +1303,14 @@ public final class SelfTestMain {
         check("paste changed blocks", changed > 0);
         checkEquals("pasted block", clipboard.getBlock(0, 68, 0), world.getBlock(20, 100, 20));
 
-        // Biomes are stored and pasted one sample per 4x4x4 cell, the way the
-        // game stores them, not once per block of the selection.
+        // Biomes are stored and pasted one per block, the way the game stores them.
         Region biomeRegion = new com.maxlananas.fawebim.core.region.CuboidRegion(
                 new BlockVector3(0, 64, 0), new BlockVector3(7, 71, 7));
         int sourceBiome = world.getBiome(0, 68, 0);
         BlockArrayClipboard biomeClipboard = Clipboards.copy(world, biomeRegion, edit, false, true, null, false);
-        int[] biomeCells = {0};
-        biomeClipboard.forEachBiomeCell((minX, minY, minZ, maxX, maxY, maxZ, biome) -> biomeCells[0]++);
-        checkEquals("a biome copy keeps one entry per cell", 8, biomeCells[0]);
+        int[] copiedBiomes = {0};
+        biomeClipboard.forEachBiome((x, y, z, biome) -> copiedBiomes[0]++);
+        checkEquals("a biome copy keeps one entry per block", 8 * 8 * 8, copiedBiomes[0]);
         checkEquals("the copied biome is the one of the world", sourceBiome, biomeClipboard.getBiome(0, 68, 0));
         EditSession biomePaste = new EditSession(world, actor.session(), "paste biomes");
         Clipboards.paste(biomeClipboard, new BlockVector3(40, 100, 40), biomePaste,
@@ -3087,7 +3129,7 @@ public final class SelfTestMain {
         CommandManager.get().dispatch(miner, "//pos1 0,60,0");
         CommandManager.get().dispatch(miner, "//pos2 15,70,15");
         CommandManager.get().dispatch(miner, "/setbiome minecraft:plains");
-        check("/setbiome sets the selection", miner.lastMessage().contains("biome cells"));
+        check("/setbiome sets the selection", miner.lastMessage().contains("Changed biome of"));
         miner.clearMessages();
         CommandManager.get().dispatch(miner, "/setbiome minecraft:desert -p");
         check("/setbiome -p sets the block the player stands in",

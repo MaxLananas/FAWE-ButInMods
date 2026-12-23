@@ -2,17 +2,17 @@
 
 # FAWE-BIM
 
-**WorldEdit 7.4 + FastAsyncWorldEdit, as a single Fabric mod for Minecraft 26.3.**
+**WorldEdit 7.4 + FastAsyncWorldEdit, as a single Fabric mod for Minecraft 26.4.**
 No plugin loader. No Paper. No client mod for players. 255 of 255 upstream command names, zero stubs.
 
 [![CI](https://github.com/MaxLananas/FAWE-ButInMods/actions/workflows/build.yml/badge.svg)](https://github.com/MaxLananas/FAWE-ButInMods/actions/workflows/build.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square&logo=gnu&logoColor=white)](LICENSE.txt)
-[![Minecraft](https://img.shields.io/badge/minecraft-26.3-62b47a?style=flat-square)](https://www.minecraft.net/)
+[![Minecraft](https://img.shields.io/badge/minecraft-26.4-62b47a?style=flat-square)](https://www.minecraft.net/)
 [![Fabric Loader](https://img.shields.io/badge/fabric%20loader-0.20.1%2B-dbb69c?style=flat-square)](https://fabricmc.net/)
-[![Fabric API](https://img.shields.io/badge/fabric%20api-0.165.2%2B26.3-dbb69c?style=flat-square)](https://modrinth.com/mod/fabric-api)
+[![Fabric API](https://img.shields.io/badge/fabric%20api-0.169.4%2B26.4-dbb69c?style=flat-square)](https://modrinth.com/mod/fabric-api)
 [![Java](https://img.shields.io/badge/java-25-ed8b00?style=flat-square&logo=openjdk&logoColor=white)](https://adoptium.net/)
 
-[![Engine tests](https://img.shields.io/badge/engine%20tests-2502%20passing-3fb950?style=flat-square)](#verification)
+[![Engine tests](https://img.shields.io/badge/engine%20tests-2508%20passing-3fb950?style=flat-square)](#verification)
 [![Commands](https://img.shields.io/badge/commands-300%20registered-58a6ff?style=flat-square)](#status)
 [![Upstream names](https://img.shields.io/badge/upstream%20names-255%2F255-3fb950?style=flat-square)](#status)
 [![Stubs](https://img.shields.io/badge/stubs-0-3fb950?style=flat-square)](#status)
@@ -32,7 +32,7 @@ No plugin loader. No Paper. No client mod for players. 255 of 255 upstream comma
 
 FAWE-BIM is the WorldEdit + FastAsyncWorldEdit feature set, reimplemented as a **Fabric mod**. The
 editing engine is written from scratch in platform-free Java (`core/`), and a thin Fabric adapter
-(`fabric/`) teaches it about the game. That split is not cosmetic: the whole engine, its 2502
+(`fabric/`) teaches it about the game. That split is not cosmetic: the whole engine, its 2508
 assertions included, runs in a plain JVM without ever launching Minecraft, which is how a 67k-line
 port stays testable.
 
@@ -67,13 +67,13 @@ port stays testable.
 
 | Component | Version | Side |
 |---|---|---|
-| Minecraft | **26.3** | client or server |
+| Minecraft | **26.4** | client or server |
 | [Fabric Loader](https://fabricmc.net/use/) | 0.20.1 or newer | required |
-| [Fabric API](https://modrinth.com/mod/fabric-api) | 0.165.2+26.3 or newer | required |
+| [Fabric API](https://modrinth.com/mod/fabric-api) | 0.169.4+26.4 or newer | required |
 | Java | 25 (the game's own runtime) | required |
-| [Mod Menu](https://modrinth.com/mod/modmenu) | 21.0.0 or newer, client | optional |
+| [Mod Menu](https://modrinth.com/mod/modmenu) | 22.0.0-rc.3 or newer, client | optional |
 
-1. Install Fabric Loader for Minecraft 26.3.
+1. Install Fabric Loader for Minecraft 26.4.
 2. Drop **Fabric API** and **FAWE-BIM** into `.minecraft/mods` (or your server's `mods/`).
 3. Launch, then run `//wand` and click two corners.
 
@@ -218,13 +218,13 @@ fails when it stops being true.
 
 | Check | Command | What it proves |
 |---|---|---|
-| Engine self-test | `./gradlew :core:selfTest` | **2502 assertions, 0 failing**, no Minecraft needed: regions, masks, patterns, transforms, clipboard formats, history, brushes, commands |
+| Engine self-test | `./gradlew :core:selfTest` | **2508 assertions, 0 failing**, no Minecraft needed: regions, masks, patterns, transforms, clipboard formats, history, brushes, commands |
 | Dispatcher verify | `./gradlew :core:verify` | all **457 command spellings** — the 255 upstream names, their 201 aliases and the FAWE-only ones — resolve to an implemented command |
 | Command registry dump | `./gradlew :core:commandSpec` | the live registry, which the tables are generated from |
 | Static audit | `python3 tools/audit.py` | **16 rules** over every source file: dead private members, empty catches, boxed `==`, int overflow, unguarded parses, shared static maps, resource leaks, `Math.random`, locale-dependent casing, swallowed failures |
 | Live server test | CI only | boots a dedicated server with the mod, drives it over rcon and checks that `//pos1`, `//pos2`, `//set stone` (4096 blocks) and `//count stone` (4096) really changed the world |
 
-**The changelog.** [`CHANGELOG.md`](CHANGELOG.md) carries the release notes: what the 26.3 port changed,
+**The changelog.** [`CHANGELOG.md`](CHANGELOG.md) carries the release notes: what the 26.4 port changed,
 the measured throughput, and the defects each release closed.
 
 **The defect ledger.** The audits are not decorative: every finding is triaged into an internal numbered
@@ -301,7 +301,7 @@ afterwards.
 
 | | |
 |---|---|
-| Engine tests | **2502 passing, 0 failing** |
+| Engine tests | **2508 passing, 0 failing** |
 | Commands registered | **300** |
 | Implemented | **253** (+ 47 aliases of an implemented command) |
 | WorldEdit + FAWE command names that resolve | **255 / 255** |
@@ -419,7 +419,7 @@ case, the command says so instead of failing silently.
 <details>
 <summary><b>Do players on my server need to install it?</b></summary>
 
-No. FAWE-BIM + Fabric API on the server is enough: vanilla 26.3 clients can join, use wands, see
+No. FAWE-BIM + Fabric API on the server is enough: vanilla 26.4 clients can join, use wands, see
 selection sizes and watch `/cui` outlines. The client install is only needed for singleplayer or for
 the graphical settings screen.
 </details>
@@ -524,7 +524,7 @@ Command names, aliases, switches, argument order, parsers and messages follow th
 [`NOTICE`](NOTICE) for the full attribution.
 
 Thanks to the wider ecosystem whose work shaped this one: **Sodium**, **Iris**, **Lithium**,
-**FerriteCore**, **Mod Menu** and the shader packs listed above, for making a modded 26.3 client
+**FerriteCore**, **Mod Menu** and the shader packs listed above, for making a modded 26.4 client
 worth building for; and to the server-side classics — **EssentialsX**, **LuckPerms**, **CoreProtect**,
 **Vault** — for showing what a server actually needs from an editing tool.
 

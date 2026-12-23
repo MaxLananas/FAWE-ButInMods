@@ -8,6 +8,7 @@ import com.maxlananas.fawebim.core.mask.Masks;
 import com.maxlananas.fawebim.core.math.BlockVector3;
 
 import static com.maxlananas.fawebim.core.test.SelfTestMain.check;
+import static com.maxlananas.fawebim.core.test.SelfTestMain.checkEquals;
 import static com.maxlananas.fawebim.core.test.SelfTestMain.section;
 
 /**
@@ -15,7 +16,7 @@ import static com.maxlananas.fawebim.core.test.SelfTestMain.section;
  * caught by the run rather than by a player.
  *
  * <p>Each of these failed before its fix: the biome walk of
- * {@code //setbiome} stopped one cell short of the top of the selection, and
+ * {@code //setbiome} stopped short of the top of the selection, and
  * the angle masks of {@code #angle} and {@code #surfaceangle} dropped the sign
  * of a negative limit, so {@code #angle[-45d][45d]} selected what
  * {@code #angle[45d][45d]} selects.</p>
@@ -28,7 +29,7 @@ final class AuditTests {
     static void run() {
         section("audit: biomes and angles");
         CommandManager.get().initialise();
-        theTopBiomeCellOfASelectionIsWritten();
+        everyBiomeOfASelectionIsWrittenAndNoOther();
         aNegativeAngleLimitKeepsItsSign();
         aRangeWrittenWithADashIsTwoLimits();
         aSurfaceAngleIsInDegrees();
@@ -41,23 +42,34 @@ final class AuditTests {
     }
 
     /**
-     * A biome cell covers four blocks on each axis, and the walk of
-     * {@code //setbiome} stepped by four from the lowest block of the selection
-     * instead of from the first cell boundary: over 70..80 on Y it reached the
-     * cells at 68, 72 and 76 and never 80, so the top four blocks of every
-     * column kept the biome they had.
+     * The game keeps one biome per block since 26.4. The walk of
+     * {@code //setbiome} went by cells of four, which stopped short of the top
+     * of a selection that started off the grid; now that a block has a biome of
+     * its own it also has to leave the blocks around the selection alone.
      */
-    private static void theTopBiomeCellOfASelectionIsWritten() {
+    private static void everyBiomeOfASelectionIsWrittenAndNoOther() {
         TestWorld world = new TestWorld("audit-biome");
         world.fillFlat(64);
         TestActor actor = new TestActor("AuditBiome", world, new BlockVector3(0, 70, 0));
-        answer(actor, "//pos1 0,70,0");
-        answer(actor, "//pos2 3,80,3");
+        int desert = com.maxlananas.fawebim.core.world.BlockState.registry().biome("minecraft:desert");
+        answer(actor, "//pos1 1,70,0");
+        answer(actor, "//pos2 3,80,2");
         String report = answer(actor, "//setbiome minecraft:desert");
-        // One cell on X and on Z (0..3 is inside the cell that starts at 0), and
-        // the four cells the height covers: 68, 72, 76 and 80.
-        check("//setbiome writes the top biome cell of the selection, said: " + report,
-                report.contains("4 biome cells"));
+        check("//setbiome counts the blocks of the selection, said: " + report, report.contains("99 blocks"));
+        int wrong = 0;
+        for (int y = 68; y <= 84; y++) {
+            for (int z = -2; z <= 4; z++) {
+                for (int x = -2; x <= 6; x++) {
+                    boolean inside = x >= 1 && x <= 3 && y >= 70 && y <= 80 && z >= 0 && z <= 2;
+                    if (world.getBiome(x, y, z) == desert != inside) {
+                        wrong++;
+                    }
+                }
+            }
+        }
+        checkEquals("and writes those and no other", 0, wrong);
+        answer(actor, "//undo");
+        checkEquals("//undo gives the top of the selection its biome back", 1, world.getBiome(3, 80, 2));
     }
 
     /** {@code #angle[-45d][45d]} is a tangent of -1 to 1, not 45 to 45. */

@@ -245,8 +245,8 @@ jobs:
 
           version = command('we version')
           print('we version ->', version)
-          if '26.3' not in version:
-              sys.exit('the version command did not name 26.3: ' + version)
+          if '26.4' not in version:
+              sys.exit('the version command did not name 26.4: ' + version)
 
           # The engine itself, through the console: a selection and a fill on the
           # flat world, then a read back of what was written.
@@ -293,7 +293,7 @@ jobs:
           set -eu
           jar=$(ls fabric/build/libs/*.jar | grep -v -- -sources | head -1)
           echo "attaching $jar to $TAG"
-          title="FAWE-BIM ${TAG#v} — Minecraft 26.3"
+          title="FAWE-BIM ${TAG#v} — Minecraft 26.4"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$jar" --clobber
           else

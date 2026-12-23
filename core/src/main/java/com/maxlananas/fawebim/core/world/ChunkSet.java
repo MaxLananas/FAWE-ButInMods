@@ -20,7 +20,7 @@ public final class ChunkSet {
     private final int sectionCount;
 
     private PackedBlockArray[] sections;
-    private int[][] biomes;
+    private PackedBlockArray[] biomes;
     private List<EntityData> entities;
     private List<BlockEntity> blockEntities;
     private int changedCount;
@@ -107,7 +107,11 @@ public final class ChunkSet {
         return entities != null && !entities.isEmpty();
     }
 
-    public int[][] biomes() {
+    /**
+     * The biomes by section, packed and indexed as the blocks are since the
+     * game keeps one per block, or {@code null} when none was written.
+     */
+    public PackedBlockArray[] biomes() {
         return biomes;
     }
 
@@ -174,8 +178,8 @@ public final class ChunkSet {
         if (si < 0 || si >= sectionCount || biomes[si] == null) {
             return -1;
         }
-        int qi = (((y >> 2) & 3) << 4) | (((z >> 2) & 3) << 2) | ((x >> 2) & 3);
-        return biomes[si][qi];
+        int index = index(x, y, z);
+        return biomes[si].isWritten(index) ? biomes[si].get(index) : -1;
     }
 
     public void setBiome(int x, int y, int z, int biomeId, int minY) {
@@ -187,14 +191,12 @@ public final class ChunkSet {
         }
         dirty = true;
         if (biomes == null) {
-            biomes = new int[sectionCount][];
+            biomes = new PackedBlockArray[sectionCount];
         }
         if (biomes[si] == null) {
-            biomes[si] = new int[64];
-            java.util.Arrays.fill(biomes[si], -1);
+            biomes[si] = new PackedBlockArray(1);
         }
-        int qi = (((y >> 2) & 3) << 4) | (((z >> 2) & 3) << 2) | ((x >> 2) & 3);
-        biomes[si][qi] = biomeId;
+        biomes[si].put(index(x, y, z), biomeId);
     }
 
     /**
